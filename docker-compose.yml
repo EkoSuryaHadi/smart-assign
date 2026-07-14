@@ -1,0 +1,11 @@
+services:
+  smartassign:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: smartassign-mvp
+    ports:
+      - "3000:3000"
+    env_file:
+      - .env
+    restart: unless-stopped

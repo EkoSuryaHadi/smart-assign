@@ -1,0 +1,20 @@
+[Unit]
+Description=SkillSync SmartAssign - K3 Compliance Engine
+After=network.target postgresql.service
+Wants=postgresql.service
+
+[Service]
+Type=simple
+User=ubuntu
+WorkingDirectory=/home/ubuntu/smarthse/smartassign-mvp
+Environment=NODE_ENV=production
+Environment=PORT=3004
+ExecStart=/usr/bin/npm run start
+Restart=always
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=smartsync
+
+[Install]
+WantedBy=multi-user.target
