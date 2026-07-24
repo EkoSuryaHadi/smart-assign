@@ -269,7 +269,7 @@ export default function SupervisorLayout({
 
             <div className="h-6 w-px bg-[var(--glass-border)] ml-2 hidden md:block lg:hidden"></div>
             <p className="text-xs sm:text-sm font-semibold text-[var(--text-muted)] ml-2 lg:ml-0 hidden lg:block">
-              Sistem Intelijen Alokasi Pekerja &amp; Kepatuhan K3
+              Sistem Intelijen Penugasan Berbasis Kompetensi
             </p>
           </div>
 

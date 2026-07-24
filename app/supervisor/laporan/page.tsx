@@ -423,7 +423,7 @@ export default async function LaporanPage({ searchParams }: LaporanPageProps) {
         {/* Footer */}
         <div className="mt-12 pt-4 border-t-2 border-[var(--glass-border)] text-center text-xs text-[var(--text-muted)]">
           <p>Dicetak dari SkillSync — {dateStr}</p>
-          <p className="mt-0.5">Sistem Intelijen Alokasi Pekerja &amp; Kepatuhan K3</p>
+          <p className="mt-0.5">Sistem Intelijen Penugasan Berbasis Kompetensi</p>
         </div>
       </div>
     </>

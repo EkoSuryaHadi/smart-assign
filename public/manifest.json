@@ -1,7 +1,7 @@
 {
   "name": "SkillSync - K3 & Workforce",
   "short_name": "SkillSync",
-  "description": "Sistem Intelijen Alokasi Pekerja & Kepatuhan K3",
+  "description": "Sistem Intelijen Penugasan Berbasis Kompetensi",
   "start_url": "/login",
   "display": "standalone",
   "background_color": "#1e293b",
