@@ -1,0 +1,469 @@
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "debian-openssl-3.0.x"]
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================================
+// MULTI-TENANT
+// ============================================================
+
+model Tenant {
+  id          Int         @id @default(autoincrement())
+  name        String      @unique
+  slug        String      @unique
+  client      String?
+  location    String?
+  isActive    Boolean     @default(true)
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  projects    Project[]
+  workers     Worker[]
+  workOrders  WorkOrder[]
+  users       User[]
+  documents   Document[]
+  auditLogs   AuditLog[]
+
+  @@map("tenants")
+}
+
+// ============================================================
+// CORE
+// ============================================================
+
+model Project {
+  id         Int         @id @default(autoincrement())
+  tenantId   Int         @default(1)
+  tenant     Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  name       String
+  client     String?
+  location   String?
+  status     String      @default("ACTIVE")
+  workers    Worker[]
+  workOrders WorkOrder[]
+  createdAt  DateTime    @default(now())
+  updatedAt  DateTime    @updatedAt
+
+  @@unique([tenantId, name])
+  @@index([tenantId])
+  @@map("projects")
+}
+
+model Worker {
+  id              Int                      @id @default(autoincrement())
+  tenantId        Int                      @default(1)
+  tenant          Tenant                   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  fullName        String
+  position        String
+  competencyScore Int
+  status          String                   // "HIJAU" | "KUNING" | "MERAH"
+  nik             String?
+  phone           String?
+  photo           String?
+  site            String?
+  joinDate        DateTime?
+  projectId       Int?
+  project         Project?                 @relation(fields: [projectId], references: [id])
+  allocations     TaskAllocation[]
+  impactedCases   IncidentImpactedWorker[]
+  timesheets      Timesheet[]
+  certifications  WorkerCertification[]
+  isActive        Boolean                  @default(true)
+  createdAt       DateTime                 @default(now())
+
+  @@unique([tenantId, nik])
+  @@index([tenantId])
+  @@map("workers")
+}
+
+model WorkOrder {
+  id                  Int                  @id @default(autoincrement())
+  tenantId            Int                      @default(1)
+  tenant              Tenant               @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  woNumber            String
+  taskName            String
+  assetLocation       String
+  riskLevel           String
+  status              String               @default("DRAFT")
+  projectId           Int?
+  project             Project?             @relation(fields: [projectId], references: [id])
+  allocations         TaskAllocation[]
+  documents           WorkOrderDocument[]
+  assignmentSnapshots AssignmentSnapshot[]
+  incidentCases       IncidentCase[]
+  auditLogs           AuditLog[]
+  approvals           Approval[]
+  timesheets          Timesheet[]
+  requiredCompetencies  TaskRequiredCompetency[]
+  createdBy           String?
+  createdAt           DateTime             @default(now())
+  sentAt              DateTime?
+
+  @@unique([tenantId, woNumber])
+  @@index([tenantId])
+  @@map("work_orders")
+}
+
+model TaskAllocation {
+  id          Int             @id @default(autoincrement())
+  tenantId    Int             @default(1)
+  workOrderId Int
+  workerId    Int
+  teamRole    String
+  workOrder   WorkOrder       @relation(fields: [workOrderId], references: [id], onDelete: Cascade)
+  worker      Worker          @relation(fields: [workerId], references: [id])
+  signoffs    WorkerSignoff[]
+  createdAt   DateTime        @default(now())
+
+  @@unique([workOrderId, workerId])
+  @@map("task_allocations")
+}
+
+// ============================================================
+// SAFETY DOCUMENTS
+// ============================================================
+
+model SafetyDocument {
+  id          Int                 @id @default(autoincrement())
+  tenantId    Int                 @default(1)
+  docType     String
+  title       String
+  fileUrl     String
+  content     String
+  revisionNo  String?
+  isActive    Boolean             @default(true)
+  workOrders  WorkOrderDocument[]
+  signoffs    WorkerSignoff[]
+  createdAt   DateTime            @default(now())
+
+  @@map("safety_documents")
+}
+
+model WorkOrderDocument {
+  id          Int            @id @default(autoincrement())
+  tenantId    Int            @default(1)
+  workOrderId Int
+  documentId  Int
+  isRequired  Boolean        @default(true)
+  workOrder   WorkOrder      @relation(fields: [workOrderId], references: [id], onDelete: Cascade)
+  document    SafetyDocument @relation(fields: [documentId], references: [id])
+
+  @@unique([workOrderId, documentId])
+  @@map("work_order_documents")
+}
+
+model WorkerSignoff {
+  id              Int             @id @default(autoincrement())
+  tenantId        Int             @default(1)
+  allocationId    Int
+  documentId      Int
+  allocation      TaskAllocation  @relation(fields: [allocationId], references: [id], onDelete: Cascade)
+  document        SafetyDocument  @relation(fields: [documentId], references: [id])
+  hasRead         Boolean         @default(false)
+  readCompletedAt DateTime?
+  signedAt        DateTime?
+  deviceInfo      String?
+  ipAddress       String?
+  createdAt       DateTime        @default(now())
+
+  @@unique([allocationId, documentId])
+  @@map("worker_signoffs")
+}
+
+// ============================================================
+// COMPLIANCE & AUDIT
+// ============================================================
+
+model AssignmentSnapshot {
+  id               Int       @id @default(autoincrement())
+  tenantId         Int       @default(1)
+  workOrderId      Int
+  workOrder        WorkOrder @relation(fields: [workOrderId], references: [id], onDelete: Cascade)
+  capturedAt       DateTime  @default(now())
+  riskLevel        String
+  pairingResult    String
+  teamSnapshot     String
+  documentSnapshot String
+  createdBy        String?
+  // v2: competency tracking
+  competenciesMatched String?   // JSON: [{code, certNumber, expiresAt}]
+  allValid           Boolean   @default(false)
+
+  @@index([workOrderId])
+  @@map("assignment_snapshots")
+}
+
+model IncidentCase {
+  id              Int                      @id @default(autoincrement())
+  tenantId        Int                      @default(1)
+  caseNumber      String
+  workOrderId     Int
+  workOrder       WorkOrder                @relation(fields: [workOrderId], references: [id])
+  incidentType    String
+  severity        String
+  status          String                   @default("OPEN")
+  incidentAt      DateTime
+  reportedAt      DateTime                 @default(now())
+  location        String
+  description     String
+  witnessNames    String?
+  immediateCause  String?
+  basicCause      String?
+  rootCause       String?
+  createdBy       String?
+  impactedWorkers IncidentImpactedWorker[]
+  evidence        IncidentEvidence[]
+  actions         InvestigationAction[]
+  createdAt       DateTime                 @default(now())
+  updatedAt       DateTime                 @updatedAt
+
+  @@unique([tenantId, caseNumber])
+  @@index([workOrderId])
+  @@index([status])
+  @@map("incident_cases")
+}
+
+model IncidentImpactedWorker {
+  id             Int          @id @default(autoincrement())
+  tenantId       Int          @default(1)
+  incidentCaseId Int
+  workerId       Int
+  impactNote     String?
+  incidentCase   IncidentCase @relation(fields: [incidentCaseId], references: [id], onDelete: Cascade)
+  worker         Worker       @relation(fields: [workerId], references: [id])
+
+  @@unique([incidentCaseId, workerId])
+  @@map("incident_impacted_workers")
+}
+
+model IncidentEvidence {
+  id             Int          @id @default(autoincrement())
+  tenantId       Int          @default(1)
+  incidentCaseId Int
+  incidentCase   IncidentCase @relation(fields: [incidentCaseId], references: [id], onDelete: Cascade)
+  evidenceType   String
+  title          String
+  fileUrl        String
+  uploadedBy     String
+  uploadedAt     DateTime     @default(now())
+  fileHash       String?
+  notes          String?
+
+  @@index([incidentCaseId])
+  @@map("incident_evidences")
+}
+
+model InvestigationAction {
+  id             Int          @id @default(autoincrement())
+  tenantId       Int          @default(1)
+  incidentCaseId Int
+  incidentCase   IncidentCase @relation(fields: [incidentCaseId], references: [id], onDelete: Cascade)
+  actionType     String
+  description    String
+  pic            String
+  dueDate        DateTime
+  status         String       @default("OPEN")
+  closedAt       DateTime?
+  verifiedAt     DateTime?
+
+  @@index([incidentCaseId])
+  @@map("investigation_actions")
+}
+
+model Approval {
+  id          Int        @id @default(autoincrement())
+  tenantId    Int        @default(1)
+  workOrderId Int
+  workOrder   WorkOrder  @relation(fields: [workOrderId], references: [id], onDelete: Cascade)
+  stage       String
+  status      String     @default("PENDING")
+  approvedBy  String?
+  rejectedBy  String?
+  reason      String?
+  createdAt   DateTime   @default(now())
+  respondedAt DateTime?
+
+  @@unique([workOrderId, stage])
+  @@map("approvals")
+}
+
+model AuditLog {
+  id          Int        @id @default(autoincrement())
+  tenantId    Int        @default(1)
+  tenant      Tenant?    @relation(fields: [tenantId], references: [id])
+  eventType   String
+  actorType   String
+  actorId     String?
+  workOrderId Int?
+  workOrder   WorkOrder? @relation(fields: [workOrderId], references: [id])
+  payload     String?
+  createdAt   DateTime   @default(now())
+
+  @@index([tenantId])
+  @@map("audit_logs")
+}
+
+// ============================================================
+// DOCUMENTS & TIMESHEET
+// ============================================================
+
+model Document {
+  id            Int      @id @default(autoincrement())
+  tenantId      Int      @default(1)
+  tenant        Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  title         String
+  fileUrl       String
+  fileType      String
+  referenceType String?
+  referenceId   Int?
+  fileSize      Int?
+  uploadedBy    String?
+  createdAt     DateTime @default(now())
+
+  @@index([tenantId])
+  @@map("documents")
+}
+
+model Timesheet {
+  id          Int       @id @default(autoincrement())
+  tenantId    Int       @default(1)
+  workerId    Int
+  worker      Worker    @relation(fields: [workerId], references: [id])
+  workOrderId Int?
+  workOrder   WorkOrder? @relation(fields: [workOrderId], references: [id])
+  clockIn     DateTime  @default(now())
+  clockOut    DateTime?
+  status      String    @default("ACTIVE")
+  approvedBy  String?
+  notes       String?
+  createdAt   DateTime  @default(now())
+  
+  @@index([workerId])
+  @@index([workOrderId])
+  @@map("timesheets")
+}
+
+// ============================================================
+// AUTH
+// ============================================================
+
+model User {
+  id           Int      @id @default(autoincrement())
+  tenantId     Int      @default(1)
+  tenant       Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  email        String
+  name         String
+  role         String
+  password     String
+  notifyEmail  Boolean  @default(false)
+  notifyWA     Boolean  @default(false)
+  createdAt    DateTime @default(now())
+  notifications Notification[]
+
+  @@unique([tenantId, email])
+  @@index([tenantId])
+  @@map("users")
+}
+
+model Notification {
+  id        Int      @id @default(autoincrement())
+  tenantId  Int      @default(1)
+  userId    Int?
+  user      User?    @relation(fields: [userId], references: [id])
+  type      String
+  title     String
+  message   String
+  link      String?
+  isRead    Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@map("notifications")
+}
+
+// ============================================================
+// COMPETENCY — v2 MODELS
+// ============================================================
+
+model Competency {
+  id             Int      @id @default(autoincrement())
+  tenantId       Int      @default(1)
+  code           String   @unique
+  name           String
+  category       String   @default("TECHNICAL")
+  validityMonths Int      @default(24)
+  riskLevel      String   @default("MEDIUM")
+
+  workerCerts   WorkerCertification[]
+  taskRequirements TaskRequiredCompetency[]
+  workTypeLinks  WorkTypeCompetency[]
+
+  @@unique([tenantId, code])
+  @@map("competencies")
+}
+
+model WorkerCertification {
+  id           Int      @id @default(autoincrement())
+  tenantId     Int      @default(1)
+  workerId     Int
+  competencyId Int
+  certNumber   String?
+  issuedBy     String?
+  issuedAt     DateTime @default(now())
+  expiresAt    DateTime
+  documentUrl  String?
+  status       String   @default("ACTIVE")
+
+  worker      Worker      @relation(fields: [workerId], references: [id], onDelete: Cascade)
+  competency  Competency  @relation(fields: [competencyId], references: [id])
+
+  @@unique([workerId, competencyId])
+  @@index([workerId])
+  @@map("worker_certifications")
+}
+
+model TaskRequiredCompetency {
+  id           Int      @id @default(autoincrement())
+  tenantId     Int      @default(1)
+  workOrderId  Int
+  competencyId Int
+
+  workOrder    WorkOrder    @relation(fields: [workOrderId], references: [id], onDelete: Cascade)
+  competency   Competency   @relation(fields: [competencyId], references: [id])
+
+  @@unique([workOrderId, competencyId])
+  @@map("task_required_competencies")
+}
+
+model WorkType {
+  id          Int      @id @default(autoincrement())
+  tenantId    Int      @default(1)
+  code        String   @unique
+  name        String
+  description String?
+  riskLevel   String   @default("MEDIUM")
+
+  requiredCompetencies  WorkTypeCompetency[]
+
+  @@unique([tenantId, code])
+  @@map("work_types")
+}
+
+model WorkTypeCompetency {
+  id           Int     @id @default(autoincrement())
+  tenantId     Int     @default(1)
+  workTypeId   Int
+  competencyId Int
+  isMandatory  Boolean @default(true)
+
+  workType     WorkType    @relation(fields: [workTypeId], references: [id], onDelete: Cascade)
+  competency   Competency  @relation(fields: [competencyId], references: [id])
+
+  @@unique([workTypeId, competencyId])
+  @@map("work_type_competencies")
+}
